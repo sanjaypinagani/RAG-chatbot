@@ -11,12 +11,12 @@ import streamlit as st
 from PIL import Image
 
 MAX_BYTES = 10 * 1024 * 1024
-MAX_PAGES = 10
+MAX_PAGES = 20
 MAX_PIXELS = 12_000_000
 
 st.set_page_config(page_title="PDF OCR test", layout="wide")
 st.title("PDF upload and OCR test")
-st.caption("English OCR · up to 10 MB and 10 pages · files are processed in memory")
+st.caption("English OCR · up to 10 MB and 20 pages · files are processed in memory")
 st.info("Use sample documents only. This test does not save uploads or extracted text.")
 upload = st.file_uploader("Choose a PDF", type=["pdf"])
 mode = st.radio("Text extraction", ["Automatic: OCR pages with little text", "OCR every page"], horizontal=True)
@@ -39,7 +39,7 @@ if upload and st.button("Process PDF", type="primary"):
             pdf.close()
             st.stop()
         if len(pdf) > MAX_PAGES:
-            st.error("This test accepts at most 10 pages.")
+            st.error("This test accepts at most 20 pages.")
             pdf.close()
             st.stop()
         started = time.perf_counter()
