@@ -1,72 +1,60 @@
-"""Isolated Streamlit PDF/OCR feasibility test. No remote storage or APIs."""
-import io
+"""Cloud RAG development app. Provision isolated resources before running."""
 import os
-import shutil
-import time
+from pathlib import Path
+import sys
 
-import fitz
-import psutil
-import pytesseract
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import psycopg
+from dotenv import dotenv_values
+from qdrant_client import QdrantClient
 import streamlit as st
-from PIL import Image
 
-MAX_BYTES = 10 * 1024 * 1024
-MAX_PAGES = 20
-MAX_PIXELS = 12_000_000
+from src.api.cloud_service import CloudRAG
+from src.api.supabase_auth import SupabaseAuth
+from src.generate.general_answer import GeminiAnswerer
+from src.ingest.cloud_pipeline import CloudIngestion
+from src.ingest.postgres_metadata import PostgresMetadata
+from src.ingest.supabase_files import SupabaseFiles
+from src.retrieve.gemini_embeddings import GeminiEmbedder
+from src.retrieve.qdrant_store import QdrantStore
+from ui import render
 
-st.set_page_config(page_title="PDF OCR test", layout="wide")
-st.title("PDF upload and OCR test")
-st.caption("English OCR · up to 10 MB and 20 pages · files are processed in memory")
-st.info("Use sample documents only. This test does not save uploads or extracted text.")
-upload = st.file_uploader("Choose a PDF", type=["pdf"])
-mode = st.radio("Text extraction", ["Automatic: OCR pages with little text", "OCR every page"], horizontal=True)
+st.set_page_config(page_title='Document RAG', layout='wide', initial_sidebar_state='expanded')
 
-if upload and st.button("Process PDF", type="primary"):
-    if upload.size > MAX_BYTES:
-        st.error("The file exceeds the 10 MB test limit.")
-        st.stop()
-    tesseract = (os.environ.get("TESSERACT_CMD") or shutil.which("tesseract")
-                 or (r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-                     if os.path.isfile(r"C:\Program Files\Tesseract-OCR\tesseract.exe") else None))
-    if not tesseract:
-        st.error("Tesseract is not installed or is not on PATH.")
-        st.stop()
-    pytesseract.pytesseract.tesseract_cmd = tesseract
+
+def configuration():
+    config = dict(dotenv_values('.env'))
+    config.update({k: v for k, v in os.environ.items() if k.startswith(('RAG_', 'GEMINI_', 'QDRANT_', 'SUPABASE_'))})
     try:
-        pdf = fitz.open(stream=upload.getvalue(), filetype="pdf")
-        if pdf.needs_pass:
-            st.error("Password-protected PDFs are not supported in this test.")
-            pdf.close()
-            st.stop()
-        if len(pdf) > MAX_PAGES:
-            st.error("This test accepts at most 20 pages.")
-            pdf.close()
-            st.stop()
-        started = time.perf_counter()
-        process = psutil.Process()
-        peak_rss = process.memory_info().rss
-        pages = []
-        progress = st.progress(0)
-        with pdf:
-            for index, page in enumerate(pdf):
-                page_started = time.perf_counter()
-                extracted = page.get_text("text").strip()
-                use_ocr = mode == "OCR every page" or len(extracted) < 50
-                if use_ocr:
-                    rect = page.rect
-                    scale = min(200 / 72, (MAX_PIXELS / max(rect.width * rect.height, 1)) ** 0.5)
-                    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-                    image = Image.open(io.BytesIO(pix.tobytes("png")))
-                    extracted = pytesseract.image_to_string(image, lang="eng", timeout=90).strip()
-                    image.close()
-                    del pix
-                peak_rss = max(peak_rss, process.memory_info().rss)
-                pages.append((index + 1, "OCR" if use_ocr else "PDF text", time.perf_counter() - page_started, extracted))
-                progress.progress((index + 1) / len(pdf))
-        st.success(f"Processed {len(pages)} pages in {time.perf_counter() - started:.1f} seconds.")
-        st.caption(f"Observed Python process memory: {peak_rss / 1024**2:.0f} MB. This excludes Tesseract subprocess memory and is not a true peak.")
-        for number, method, seconds, content in pages:
-            with st.expander(f"Page {number} · {method} · {seconds:.1f}s"):
-                st.text(content or "No text extracted.")
-    except Exception as exc:
-        st.error(f"Processing failed: {type(exc).__name__}: {exc}")
+        config.update(dict(st.secrets))
+    except (FileNotFoundError, KeyError):
+        pass
+    return config
+
+
+def build_service(config):
+    needed = ['GEMINI_API_KEY', 'GEMINI_QUERY_API_KEY', 'QDRANT_CLUSTER_ENDPOINT', 'QDRANT_API', 'RAG_QDRANT_COLLECTION',
+              'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY',
+              'SUPABASE_CONNECTION_STRING', 'SUPABASE_STORAGE_BUCKET']
+    if config.get('RAG_CLOUD_ENABLED') != '1' or any(not config.get(key) for key in needed):
+        raise ValueError('Cloud development is not enabled or configuration is incomplete.')
+    auth = SupabaseAuth(config['SUPABASE_URL'], config['SUPABASE_ANON_KEY'])
+    metadata = PostgresMetadata(lambda: psycopg.connect(config['SUPABASE_CONNECTION_STRING'], connect_timeout=10))
+    files = SupabaseFiles(config['SUPABASE_URL'], config['SUPABASE_SERVICE_ROLE_KEY'], config['SUPABASE_STORAGE_BUCKET'])
+    client = QdrantClient(url=config['QDRANT_CLUSTER_ENDPOINT'], api_key=config['QDRANT_API'], timeout=30, check_compatibility=False)
+    index = QdrantStore(client, config['RAG_QDRANT_COLLECTION'])
+    embedder = GeminiEmbedder(config['GEMINI_QUERY_API_KEY'])
+    ingestion = CloudIngestion(metadata, files, index, embedder)
+    return CloudRAG(auth, metadata, ingestion, index, embedder, GeminiAnswerer(config['GEMINI_API_KEY'], query_api_key=config['GEMINI_QUERY_API_KEY']))
+
+
+try:
+    if 'rag_service' not in st.session_state:
+        st.session_state.rag_service = build_service(configuration())
+    service = st.session_state.rag_service
+except Exception:
+    st.error('Cloud settings are incomplete. See the cloud setup instructions.')
+    st.stop()
+
+render(service)
+
