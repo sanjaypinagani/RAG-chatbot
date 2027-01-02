@@ -1,4 +1,5 @@
 """Streamlit interface for authenticated document chat."""
+import logging
 from pathlib import Path
 import streamlit as st
 
@@ -8,6 +9,16 @@ from src.ingest.general import IngestionError
 
 STYLE = """
 <style>
+[data-testid="stForm"] {color-scheme: light; color:#202123; background:#fff;}
+[data-testid="stForm"] label p, [data-testid="stTabs"] [role="tab"]:not([aria-selected="true"]) p {color:#343a43 !important;}
+[data-testid="stForm"] [data-baseweb="input"],
+[data-testid="stForm"] [data-baseweb="base-input"],
+[data-testid="stForm"] input, [data-testid="stForm"] button {
+    background:#f4f6f8 !important; color:#202123 !important; -webkit-text-fill-color:#202123;
+}
+[data-testid="stForm"] [data-baseweb="input"]:focus-within {outline:2px solid #226c52;}
+[data-testid="stFormSubmitButton"] button {background:#17664d !important; color:white !important; -webkit-text-fill-color:white;}
+
 .stApp {background: #ffffff; color: #202123; font-family: system-ui, sans-serif;}
 [data-testid="stSidebarCollapseButton"], [data-testid="stSidebarCollapsedControl"] {display: none;}
 .stale, [data-stale="true"] {opacity: 1 !important;}
@@ -141,19 +152,30 @@ def render(service):
         loading_chat.markdown('<div class="rag-chat-loading" role="status">Loading<span></span></div>', unsafe_allow_html=True)
     token = st.session_state.rag_token
     active = st.session_state.get('rag_active_chat')
+    stage = 'cache'
     try:
         if pending_question and st.session_state.get('rag_view_cache', {}).get('active') == active:
             cached = st.session_state.rag_view_cache
             documents, conversations = cached['documents'], cached['conversations']
         else:
+            stage = 'documents'
             documents = service.documents(token)
+            stage = 'conversations'
             conversations = service.conversations(token)
     except AuthenticationError:
         st.session_state.pop('rag_token', None)
         st.warning('Your session expired. Please sign in again.')
         return
-    except Exception:
-        st.error('Your library or chat history is unavailable. Please try again later.')
+    except Exception as exc:
+        # Provider messages can include connection details. Log only the category.
+        logging.getLogger(__name__).error(
+            'Library load failed stage=%s type=%s sqlstate=%s',
+            stage, type(exc).__name__, getattr(exc, 'sqlstate', None))
+        st.session_state.pop('rag_loading_chat', None)
+        loading_chat.empty()
+        st.error('Unable to load your files or chat history. Retry or sign out.')
+        st.button('Retry')
+        st.button('Sign out', on_click=sign_out)
         return
 
     with st.sidebar:
