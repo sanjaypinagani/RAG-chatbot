@@ -43,6 +43,12 @@ STYLE = """
 [data-testid="stSidebar"] button {border-radius: 10px; background-color: #f7f7f8;}
 h1,h2,h3,h4,h5,h6 {color: #202123; font-family: system-ui, sans-serif !important;}
 .rag-subtitle {color: #62666d; font-size: .94rem; margin-top: -.55rem;}
+.st-key-rag_upload {
+    position: fixed; top: 4.5rem; right: 1.5rem;
+    width: fit-content !important; z-index: 100;
+}
+@media (max-width: 640px) {.st-key-rag_upload {right: .75rem;}}
+[data-testid="stMainBlockContainer"]:has(.st-key-rag_upload) {padding-top: 8rem !important;}
 .st-key-rag_upload [data-testid="stPopover"] {width:auto;}
 .st-key-rag_upload [data-testid="stPopoverButton"] {background:#fff; color:#202123; border:1px solid #b7bbc1; box-shadow:0 2px 8px rgba(0,0,0,.1);}
 .st-key-rag_welcome {min-height:55vh; display:flex; align-items:center; justify-content:center; width:100%;}
