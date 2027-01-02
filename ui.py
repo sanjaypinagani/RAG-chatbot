@@ -43,14 +43,13 @@ STYLE = """
 [data-testid="stSidebar"] button {border-radius: 10px; background-color: #f7f7f8;}
 h1,h2,h3,h4,h5,h6 {color: #202123; font-family: system-ui, sans-serif !important;}
 .rag-subtitle {color: #62666d; font-size: .94rem; margin-top: -.55rem;}
-.st-key-rag_upload {position:fixed; top:.75rem; right:1.5rem; width:auto !important; z-index:1001;}
 .st-key-rag_upload [data-testid="stPopover"] {width:auto;}
 .st-key-rag_upload [data-testid="stPopoverButton"] {background:#fff; color:#202123; border:1px solid #b7bbc1; box-shadow:0 2px 8px rgba(0,0,0,.1);}
 .st-key-rag_welcome {min-height:55vh; display:flex; align-items:center; justify-content:center; width:100%;}
 .st-key-rag_welcome [data-testid="stVerticalBlock"] {width:100%; align-items:center; text-align:center; gap:.35rem;}
 [data-testid="stMarkdownContainer"] p.rag-welcome-title {font-size:clamp(2.15rem, 4vw, 3.25rem) !important; line-height:1.2; font-weight:700; color:#202123; text-align:center; margin:0;}
 [data-testid="stMarkdownContainer"] p.rag-welcome-caption {font-size:1.35rem !important; color:#62666d; text-align:center; margin:0;}
-@media (max-width: 640px) {.st-key-rag_upload {right:.75rem;} [data-testid="stMarkdownContainer"] p.rag-welcome-title {font-size:1.9rem !important;}}
+@media (max-width: 640px) {[data-testid="stMarkdownContainer"] p.rag-welcome-title {font-size:1.9rem !important;}}
 .rag-chat-loading {position:fixed; inset:0; z-index:999; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:.65rem; color:#444950; background:rgba(255,255,255,.68);}
 .rag-chat-loading span {width:24px; height:24px; border:3px solid #e2e4e7; border-top-color:#62666d; border-radius:50%; animation:rag-spin .8s linear infinite;}
 @keyframes rag-spin {to {transform:rotate(360deg);}}
@@ -206,7 +205,7 @@ def render(service):
         st.button('Sign out', use_container_width=True, on_click=sign_out)
 
     question = st.chat_input('Ask about your documents', key='rag_question', on_submit=submit_question)
-    with st.container(key='rag_upload'):
+    with st.container(key='rag_upload', horizontal_alignment='right'):
         with st.popover('＋ Add document'):
             st.caption('PDF or TXT · 10 MB maximum · PDFs up to 20 pages')
             upload = st.file_uploader('Choose a file', type=['pdf', 'txt'])
